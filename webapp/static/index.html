@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buckshot Roulette</title>
+<style>
+  :root {
+    --bg: #0d0d0f; --panel: #17171c; --edge: #2a2a33;
+    --red: #e3473d; --green: #57c46b; --gold: #d9a23c; --dim: #8a8a96;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(ellipse at 50% -20%, #1d1d26 0%, var(--bg) 60%);
+    color: #e8e8ee; font-family: "Courier New", monospace; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; padding: 16px;
+  }
+  h1 { letter-spacing: 6px; font-size: 26px; margin: 8px 0 2px; color: var(--red);
+       text-shadow: 0 0 18px rgba(227,71,61,.5); }
+  .sub { color: var(--dim); font-size: 12px; margin-bottom: 14px; }
+  .wrap { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+  .bar { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  select, button {
+    background: var(--panel); color: #e8e8ee; border: 1px solid var(--edge);
+    border-radius: 6px; padding: 8px 14px; font-family: inherit; font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--gold); }
+  button:disabled { opacity: .35; cursor: default; }
+  .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 12px 16px; }
+  .player { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pname { font-weight: bold; letter-spacing: 2px; }
+  .hearts span { font-size: 20px; margin-right: 2px; }
+  .items { display: flex; gap: 6px; flex-wrap: wrap; }
+  .item {
+    font-size: 20px; padding: 6px 10px; border-radius: 8px;
+    background: #101014; border: 1px solid var(--edge); position: relative;
+  }
+  .item .cnt { position: absolute; bottom: -4px; right: -4px; font-size: 11px;
+    background: var(--gold); color: #000; border-radius: 50%; width: 16px; height: 16px;
+    display: flex; align-items: center; justify-content: center; }
+  button.item:hover:not(:disabled) { border-color: var(--green); }
+  .gun { text-align: center; font-size: 15px; }
+  .shells { font-size: 22px; letter-spacing: 3px; margin: 4px 0; }
+  .tag { display: inline-block; margin: 2px 4px; padding: 2px 10px; border-radius: 12px;
+    font-size: 12px; border: 1px solid var(--edge); color: var(--dim); }
+  .tag.on { color: var(--gold); border-color: var(--gold); }
+  .tag.live { color: var(--red); border-color: var(--red); font-weight: bold; }
+  .tag.blank { color: var(--green); border-color: var(--green); font-weight: bold; }
+  .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .actions .big { font-size: 16px; padding: 12px 22px; }
+  .big.danger { border-color: #5a2420; } .big.danger:hover:not(:disabled) { border-color: var(--red); }
+  #log {
+    height: 200px; overflow-y: auto; font-size: 13px; line-height: 1.7;
+    background: #0a0a0c; border: 1px solid var(--edge); border-radius: 10px; padding: 10px 14px;
+  }
+  #log .dealer { color: var(--dim); }
+  #log .hit { color: var(--red); } #log .click { color: var(--green); }
+  #log .sys { color: var(--gold); }
+  .turn { text-align: center; font-size: 14px; letter-spacing: 2px; min-height: 20px; }
+  .turn.you { color: var(--green); } .turn.dealer { color: var(--red); }
+  .overlay-win { color: var(--green); } .overlay-lose { color: var(--red); }
+  .endmsg { text-align: center; font-size: 22px; letter-spacing: 4px; margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>BUCKSHOT ROULETTE</h1>
+<div class="sub">live or blank — your call</div>
+<div class="wrap">
+  <div class="bar">
+    <label for="opp">Opponent:</label>
+    <select id="opp">
+      <option value="alphazero">AlphaZero (MCTS)</option>
+      <option value="ppo">PPO</option>
+      <option value="random">Random</option>
+    </select>
+    <button id="newgame">NEW GAME</button>
+  </div>
+
+  <div class="panel player">
+    <div><div class="pname">THE DEALER</div><div class="hearts" id="dealer-hp"></div></div>
+    <div class="items" id="dealer-items"></div>
+  </div>
+
+  <div class="panel gun">
+    <div class="shells" id="shells"></div>
+    <div id="gun-tags"></div>
+  </div>
+
+  <div class="panel player">
+    <div><div class="pname">YOU</div><div class="hearts" id="you-hp"></div></div>
+    <div class="items" id="you-items"></div>
+  </div>
+
+  <div class="actions">
+    <button class="big danger" id="act-0">🔫 SHOOT DEALER</button>
+    <button class="big" id="act-1">😬 SHOOT YOURSELF</button>
+  </div>
+  <div class="turn" id="turn"></div>
+  <div class="endmsg" id="endmsg"></div>
+  <div id="log"></div>
+</div>
+
+<script>
+const ITEMS = [
+  {icon:"🔍", name:"magnifier", tip:"Peek at the chambered shell (private)"},
+  {icon:"🚬", name:"cigarettes", tip:"Heal 1 HP"},
+  {icon:"🍺", name:"beer", tip:"Eject the chambered shell"},
+  {icon:"🪚", name:"handsaw", tip:"Next shot deals 2 damage"},
+  {icon:"⛓️", name:"handcuffs", tip:"Dealer skips their next turn"},
+];
+let gameId = null, busy = false;
+
+const $ = id => document.getElementById(id);
+
+function hearts(hp) {
+  let s = "";
+  for (let i = 0; i < 4; i++) s += `<span>${i < hp ? "❤️" : "🖤"}</span>`;
+  return s;
+}
+
+function render(state) {
+  $("dealer-hp").innerHTML = hearts(state.opponent.hp);
+  $("you-hp").innerHTML = hearts(state.you.hp);
+  $("dealer-items").innerHTML = state.opponent.items.map((c, i) =>
+    c > 0 ? `<div class="item" title="${ITEMS[i].tip}">${ITEMS[i].icon}<span class="cnt">${c}</span></div>` : ""
+  ).join("");
+  $("you-items").innerHTML = state.you.items.map((c, i) =>
+    c > 0 ? `<button class="item" id="act-${i+2}" title="${ITEMS[i].tip}"
+      onclick="play(${i+2})">${ITEMS[i].icon}<span class="cnt">${c}</span></button>` : ""
+  ).join("");
+  $("shells").innerHTML =
+    "🔴".repeat(state.live) + "⚪".repeat(state.blank) +
+    `&nbsp; <span style="font-size:14px;color:var(--dim)">${state.live} live / ${state.blank} blank</span>`;
+
+  let tags = "";
+  if (state.known_shell >= 0)
+    tags += `<span class="tag ${state.known_shell ? "live" : "blank"}">chamber: ${state.known_shell ? "LIVE" : "BLANK"}</span>`;
+  tags += `<span class="tag ${state.sawed ? "on" : ""}">🪚 sawed</span>`;
+  tags += `<span class="tag ${state.you_cuffed_opponent ? "on" : ""}">⛓️ dealer cuffed</span>`;
+  tags += `<span class="tag ${state.opponent_cuffed_you ? "on" : ""}">⛓️ you cuffed</span>`;
+  tags += `<span class="tag">round ${state.round}</span>`;
+  $("gun-tags").innerHTML = tags;
+
+  const canAct = state.your_turn && !state.done && !busy;
+  for (let a = 0; a < 7; a++) {
+    const el = $("act-" + a);
+    if (el) el.disabled = !canAct || !state.legal_actions[a];
+  }
+  const t = $("turn");
+  if (state.done) { t.textContent = ""; t.className = "turn"; }
+  else if (state.your_turn) { t.textContent = "— YOUR TURN —"; t.className = "turn you"; }
+  else { t.textContent = "— DEALER'S TURN —"; t.className = "turn dealer"; }
+
+  const end = $("endmsg");
+  if (state.done) {
+    end.textContent = state.winner === "you" ? "YOU SURVIVED" :
+                      state.winner === "opponent" ? "YOU DIED" : "DRAW";
+    end.className = "endmsg " + (state.winner === "you" ? "overlay-win" : "overlay-lose");
+  } else end.textContent = "";
+}
+
+function logLines(lines) {
+  const log = $("log");
+  for (const line of lines) {
+    const div = document.createElement("div");
+    div.textContent = line;
+    if (line.includes("LIVE ROUND")) div.className = "hit";
+    else if (line.includes("Blank") || line.includes("blank shell")) div.className = "click";
+    else if (line.startsWith("[Dealer")) div.className = "dealer";
+    else if (line.includes("reloaded") || line.includes("New game") || line.includes("win")) div.className = "sys";
+    log.appendChild(div);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  return res.json();
+}
+
+async function newGame() {
+  if (busy) return;
+  busy = true;
+  try {
+    $("log").innerHTML = "";
+    const data = await api("/api/new", {opponent: $("opp").value});
+    gameId = data.game_id;
+    logLines(data.log);
+    busy = false;
+    render(data.state);
+  } catch (e) { busy = false; logLines(["error: " + e.message]); }
+}
+
+async function play(action) {
+  if (busy || !gameId) return;
+  busy = true;
+  for (let a = 0; a < 7; a++) { const el = $("act-" + a); if (el) el.disabled = true; }
+  try {
+    const data = await api(`/api/game/${gameId}/action`, {action});
+    logLines(data.log);
+    busy = false;
+    render(data.state);
+  } catch (e) { busy = false; logLines(["error: " + e.message]); }
+}
+
+$("newgame").onclick = newGame;
+$("act-0").onclick = () => play(0);
+$("act-1").onclick = () => play(1);
+newGame();
+</script>
+</body>
+</html>
